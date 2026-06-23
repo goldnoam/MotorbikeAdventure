@@ -1,0 +1,6 @@
+{
+  "name": "Rafi Giraffe Motorbike Ride",
+  "description": "An interactive safari game where you help Rafi the Giraffe ride his motorbike through jungle and windy coastal levels speed-dodging obstacles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
