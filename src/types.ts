@@ -73,4 +73,17 @@ export interface PlayerStats {
   maxCombo: number;
   health: number; // start at 100% or 3 lives
   distanceTraveled: number;
+  timeElapsed: number; // in seconds
 }
+
+export interface LeaderboardEntry {
+  id: string;
+  playerName: string;
+  score: number;
+  leavesCollected: number;
+  levelName: string;
+  distanceTraveled: number;
+  timeElapsed: number;
+  date: string;
+}
+

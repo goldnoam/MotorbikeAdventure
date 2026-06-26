@@ -60,3 +60,51 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* tactile screen-shake feedback on impact */
+@keyframes screen-shake {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  10% { transform: translate(-6px, -4px) rotate(-1.5deg); }
+  20% { transform: translate(5px, 4px) rotate(1.5deg); }
+  30% { transform: translate(-5px, 5px) rotate(-2deg); }
+  40% { transform: translate(4px, -2px) rotate(1.5deg); }
+  50% { transform: translate(-3px, 3px) rotate(-1deg); }
+  60% { transform: translate(5px, 2px) rotate(1deg); }
+  70% { transform: translate(-2px, -3px) rotate(-1.5deg); }
+  80% { transform: translate(4px, 4px) rotate(1deg); }
+  90% { transform: translate(-3px, -2px) rotate(-0.5deg); }
+}
+
+.animate-screen-shake {
+  animation: screen-shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+}
+
+/* red screen flash overlay */
+@keyframes impact-flash {
+  0% { opacity: 0.65; }
+  100% { opacity: 0; }
+}
+
+.animate-impact-flash {
+  animation: impact-flash 0.4s ease-out forwards;
+}
+
+/* high-performance GPU-accelerated CSS particle explosion */
+@keyframes css-particle-explosion {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(1.1);
+    opacity: 1;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0);
+    opacity: 0;
+  }
+}
+
+.css-particle-burst {
+  animation: css-particle-explosion 0.8s cubic-bezier(0.1, 0.8, 0.2, 1) forwards;
+}
+

@@ -10,7 +10,7 @@ import {
   Wind, Award, Compass, Heart, Sparkles, BookOpen, ExternalLink, Linkedin, Info, Flame, Lightbulb, Gamepad2, Zap, Shield
 } from 'lucide-react';
 import { gameAudio } from '../audio';
-import { GameState, LevelConfig, Obstacle, GoldenLeaf, Particle, PlayerStats, PowerUp } from '../types';
+import { GameState, LevelConfig, Obstacle, GoldenLeaf, Particle, PlayerStats, PowerUp, LeaderboardEntry } from '../types';
 
 // Let's load the generated image path
 import rafiHeroImg from '../assets/images/rafi_motorbike_1782229032417.jpg';
@@ -52,6 +52,14 @@ const LEVELS: LevelConfig[] = [
   }
 ];
 
+const DEFAULT_LEADERBOARD: LeaderboardEntry[] = [
+  { id: '1', playerName: 'GIRAFFE_PRO', score: 15450, leavesCollected: 38, levelName: 'Desert Mirage', distanceTraveled: 680, timeElapsed: 44, date: '2026-06-21' },
+  { id: '2', playerName: 'RAFI_FAN', score: 10200, leavesCollected: 25, levelName: 'Coastal Loop', distanceTraveled: 490, timeElapsed: 52, date: '2026-06-23' },
+  { id: '3', playerName: 'LONG_NECK', score: 7500, leavesCollected: 18, levelName: 'Serengeti Jungle', distanceTraveled: 350, timeElapsed: 42, date: '2026-06-24' },
+  { id: '4', playerName: 'ACACIA_KING', score: 5200, leavesCollected: 13, levelName: 'Serengeti Jungle', distanceTraveled: 280, timeElapsed: 45, date: '2026-06-25' },
+  { id: '5', playerName: 'WHEELIE_G', score: 3100, leavesCollected: 8, levelName: 'Serengeti Jungle', distanceTraveled: 180, timeElapsed: 38, date: '2026-06-26' },
+];
+
 export default function SafariGame() {
   // Theme state: 'dark' (default) or 'colorful'
   const [theme, setTheme] = useState<'dark' | 'colorful'>('dark');
@@ -70,7 +78,82 @@ export default function SafariGame() {
     maxCombo: 0,
     health: 5, // 5 lives
     distanceTraveled: 0,
+    timeElapsed: 0,
   });
+
+  // Leaderboard states
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [playerNameInput, setPlayerNameInput] = useState<string>('');
+  const [isScoreSubmitted, setIsScoreSubmitted] = useState<boolean>(false);
+  const [welcomeTab, setWelcomeTab] = useState<'menu' | 'leaderboard'>('menu');
+
+  // Screen shake and CSS particles state
+  const [isShaking, setIsShaking] = useState<boolean>(false);
+  const [showFlash, setShowFlash] = useState<boolean>(false);
+  const [cssParticles, setCssParticles] = useState<{
+    id: string;
+    pctX: number;
+    pctY: number;
+    vx: number;
+    vy: number;
+    color: string;
+    size: number;
+    rotation: number;
+  }[]>([]);
+
+  // Trigger tactile CSS animations and particle explosions
+  const triggerCrashEffects = useCallback((obstacleType: string) => {
+    setIsShaking(true);
+    setShowFlash(true);
+
+    // X is bike position percentage, Y is bike line level (roughly 82% of height)
+    const pctX = (bikeX.current / 800) * 100;
+    const pctY = 82;
+
+    const newParticles = Array.from({ length: 24 }).map((_, i) => {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 40 + Math.random() * 120; // travel distance
+      const vx = Math.cos(angle) * speed;
+      const vy = Math.sin(angle) * speed - (30 + Math.random() * 30); // upwards weight bias
+      const size = 5 + Math.random() * 9;
+      const rotation = (Math.random() - 0.5) * 720;
+
+      // Color coding particles by obstacle type
+      let color = '#ef4444'; // default red
+      if (obstacleType === 'rogue_wave') color = '#38bdf8'; // water splash blue
+      else if (obstacleType === 'log') color = '#b45309'; // wood amber
+      else if (obstacleType === 'boulder') color = '#64748b'; // stone gray
+      else if (obstacleType === 'pitfall') color = '#1e293b'; // deep asphalt/void
+      else if (obstacleType === 'swinging_vine') color = '#22c55e'; // vine green
+
+      return {
+        id: `css-p-${Date.now()}-${i}-${Math.random()}`,
+        pctX,
+        pctY,
+        vx,
+        vy,
+        color,
+        size,
+        rotation
+      };
+    });
+
+    setCssParticles(prev => [...prev.slice(-40), ...newParticles]);
+
+    // Clean up particles and overlays
+    setTimeout(() => {
+      setIsShaking(false);
+    }, 400);
+
+    setTimeout(() => {
+      setShowFlash(false);
+    }, 400);
+
+    setTimeout(() => {
+      setCssParticles(prev => prev.filter(p => !newParticles.some(np => np.id === p.id)));
+    }, 1000);
+  }, []);
+
 
   // Keyboard controls status helper
   const [controlsState, setControlsState] = useState({
@@ -84,6 +167,7 @@ export default function SafariGame() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const requestRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number>(0);
+  const levelElapsedTimeRef = useRef<number>(0);
   
   // Physics properties
   const bikeX = useRef<number>(400); // 120 (left) to 680 (right) bounds on 800px width
@@ -145,6 +229,19 @@ export default function SafariGame() {
       leaves: savedLeaves ? parseInt(savedLeaves, 10) : 42,
       distance: savedDistance ? Math.round(parseFloat(savedDistance)) : 350
     });
+
+    const savedLeaderboard = getSafeItem('rafi_leaderboard');
+    if (savedLeaderboard) {
+      try {
+        setLeaderboard(JSON.parse(savedLeaderboard));
+      } catch (e) {
+        console.warn("Failed to parse leaderboard, using default", e);
+        setLeaderboard(DEFAULT_LEADERBOARD);
+      }
+    } else {
+      setLeaderboard(DEFAULT_LEADERBOARD);
+      setSafeItem('rafi_leaderboard', JSON.stringify(DEFAULT_LEADERBOARD));
+    }
   }, []);
 
   // Update/compare high scores
@@ -171,6 +268,42 @@ export default function SafariGame() {
       distance: Math.round(newDistance)
     });
   }, []);
+
+  const qualifiesForLeaderboard = useCallback((score: number) => {
+    if (score <= 0) return false;
+    if (leaderboard.length < 10) return true;
+    return score > leaderboard[leaderboard.length - 1].score;
+  }, [leaderboard]);
+
+  const handleAddLeaderboardEntry = (playerName: string, finalStats: PlayerStats) => {
+    const trimmedName = playerName.trim().toUpperCase().slice(0, 12) || 'ANONYMOUS';
+    const newEntry: LeaderboardEntry = {
+      id: Math.random().toString(),
+      playerName: trimmedName,
+      score: finalStats.score,
+      leavesCollected: finalStats.leavesCollected,
+      levelName: LEVELS[currentLevelIdx].name.split(':')[0]?.trim() || LEVELS[currentLevelIdx].name,
+      distanceTraveled: Math.round(finalStats.distanceTraveled),
+      timeElapsed: finalStats.timeElapsed,
+      date: new Date().toISOString().split('T')[0],
+    };
+
+    setLeaderboard(prev => {
+      const updated = [...prev, newEntry]
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 10); // Keep top 10
+      setSafeItem('rafi_leaderboard', JSON.stringify(updated));
+      return updated;
+    });
+
+    setIsScoreSubmitted(true);
+  };
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
 
   // Initialize Audio with user interaction callback
   const initAudioAndPlay = () => {
@@ -263,6 +396,10 @@ export default function SafariGame() {
     roadOffset.current = 0;
     gameFrameCount.current = 0;
     
+    levelElapsedTimeRef.current = 0;
+    setIsScoreSubmitted(false);
+    setPlayerNameInput('');
+    
     setStats({
       score: 0,
       leavesCollected: 0,
@@ -270,6 +407,7 @@ export default function SafariGame() {
       maxCombo: 0,
       health: 5, // 5 lives
       distanceTraveled: 0,
+      timeElapsed: 0,
     });
     
     setCurrentLevelIdx(levelIndex);
@@ -280,7 +418,20 @@ export default function SafariGame() {
   const triggerLevelClear = (finalStats: PlayerStats) => {
     setGameState('level_clear');
     gameAudio.playLevelClear();
-    checkAndUpdateHighScore(finalStats);
+    
+    // Calculate time bonus
+    const secondsElapsed = finalStats.timeElapsed;
+    const targetSeconds = currentLevel.id === 1 ? 45 : currentLevel.id === 2 ? 60 : 75;
+    const timeBonus = Math.max(0, (targetSeconds - secondsElapsed) * 150);
+    
+    const upgradedStats = {
+      ...finalStats,
+      score: finalStats.score + timeBonus,
+    };
+    
+    setStats(upgradedStats);
+    checkAndUpdateHighScore(upgradedStats);
+    
     if (requestRef.current) {
       cancelAnimationFrame(requestRef.current);
     }
@@ -315,6 +466,9 @@ export default function SafariGame() {
       if (!lastTimeRef.current) lastTimeRef.current = timestamp;
       const deltaTime = Math.min(timestamp - lastTimeRef.current, 100); // capped at 10hz to avoid lag bursts
       lastTimeRef.current = timestamp;
+      
+      levelElapsedTimeRef.current += deltaTime;
+      localStats.timeElapsed = Math.floor(levelElapsedTimeRef.current / 1000);
       
       gameFrameCount.current += 1;
 
@@ -736,6 +890,7 @@ export default function SafariGame() {
             localStats.comboCount = 0;
             localStats.score = Math.max(0, localStats.score - obs.scoreDeduction);
             gameAudio.playCrash();
+            triggerCrashEffects(obs.type);
             
             // Spawn dramatic explosion sparks and dust cloud
             for (let i = 0; i < 15; i++) {
@@ -1824,7 +1979,7 @@ export default function SafariGame() {
           {/* ────── BENTO BOX CARD 1: MAIN GAMEPLAY FIELD (8 Columns) ────── */}
           <section className="lg:col-span-8 flex flex-col space-y-4" id="main-game-stage-card">
             
-            <div className={`rounded-3xl border-[4px] overflow-hidden relative transition-colors duration-300 ${
+            <div className={`rounded-3xl border-[4px] overflow-hidden relative transition-colors duration-300 ${isShaking ? 'animate-screen-shake' : ''} ${
               theme === 'dark' ? 'bg-slate-900/95 border-slate-950 shadow-[6px_6px_0_0_#000]' : 'bg-white border-black shadow-[8px_8px_0_0_#000]'
             }`}>
               
@@ -1894,6 +2049,11 @@ export default function SafariGame() {
                     <span className="text-[#FFD700]">LEAVES:</span>
                     <span>{stats.leavesCollected} / {currentLevel.targetLeaves}</span>
                   </div>
+
+                  <div className="px-3 py-1 bg-black border-2 border-white text-white font-black flex items-center space-x-1 shadow-[2px_2px_0_0_#000]" style={{ transform: 'skewX(-10deg)' }}>
+                    <span className="text-[#38bdf8]">TIME:</span>
+                    <span>{formatTime(stats.timeElapsed)}</span>
+                  </div>
                 </div>
               )}
 
@@ -1928,60 +2088,125 @@ export default function SafariGame() {
                     {/* Centered Tilted Comic-Book Panel */}
                     <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-20">
                       <div className="w-[92%] max-w-[480px] bg-[#F3CA40] p-1 border-[4px] md:border-[8px] border-black rotate-[-1.5deg] shadow-[6px_6px_0_0_#000]">
-                        <div className="bg-white p-5 md:p-6 border-3 md:border-4 border-black text-black flex flex-col items-center text-center space-y-3">
+                        <div className="bg-white p-4 md:p-5 border-3 md:border-4 border-black text-black flex flex-col items-center text-center space-y-2.5">
                           
-                          {/* Circle 🦒 badge */}
-                          <div className="w-16 h-16 md:w-20 md:h-20 bg-[#FF6B35] rounded-full border-4 border-black flex items-center justify-center overflow-hidden">
-                            <span className="text-4xl md:text-5xl">🦒</span>
+                          {/* TAB SWITCHER */}
+                          <div className="flex w-full border-b-2 border-black font-display text-[10px] md:text-xs">
+                            <button
+                              onClick={() => setWelcomeTab('menu')}
+                              className={`flex-1 py-1.5 font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${welcomeTab === 'menu' ? 'bg-black text-white' : 'bg-[#EDC9AF] text-black hover:bg-amber-100'}`}
+                            >
+                              <span>🕹️</span> PLAY RIDE
+                            </button>
+                            <button
+                              onClick={() => setWelcomeTab('leaderboard')}
+                              className={`flex-1 py-1.5 font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${welcomeTab === 'leaderboard' ? 'bg-black text-white' : 'bg-[#EDC9AF] text-black hover:bg-amber-100'}`}
+                            >
+                              <span>🏆</span> CHAMPIONS
+                            </button>
                           </div>
 
-                          <h2 className="text-2xl md:text-4xl font-black italic tracking-tighter leading-none text-black font-display">
-                            RAFI RIDER
-                          </h2>
-                          <p className="font-black uppercase text-[10px] md:text-xs text-gray-800 tracking-wider font-display">
-                            Jungle Sprint • Coastal Chaos • Acacia Hunt
-                          </p>
+                          {welcomeTab === 'menu' ? (
+                            <>
+                              {/* Circle 🦒 badge */}
+                              <div className="w-12 h-12 md:w-16 md:h-16 bg-[#FF6B35] rounded-full border-4 border-black flex items-center justify-center overflow-hidden">
+                                <span className="text-3xl md:text-4xl">🦒</span>
+                              </div>
 
-                          <p className="text-[11px] md:text-xs text-slate-700 leading-tight font-sans font-bold">
-                            Ride alongside Rafi on his custom high-chassis bike! Swap levels, dodge obstacles, and harvest fresh Golden Acacia leaves.
-                          </p>
+                              <h2 className="text-xl md:text-3xl font-black italic tracking-tighter leading-none text-black font-display">
+                                RAFI RIDER
+                              </h2>
+                              <p className="font-black uppercase text-[9px] md:text-xs text-gray-800 tracking-wider font-display">
+                                Jungle Sprint • Coastal Chaos • Acacia Hunt
+                              </p>
 
-                          {/* Large play button */}
-                          <button
-                            onClick={() => handleReset(0)}
-                            className="w-full bg-black text-white py-2.5 md:py-3.5 font-black text-lg md:text-xl border-b-6 border-gray-700 active:border-b-0 hover:bg-gray-800 active:translate-y-1 transition-all cursor-pointer font-display"
-                            id="play-button"
-                          >
-                            PLAY ADVENTURE NOW
-                          </button>
+                              <p className="text-[10px] md:text-xs text-slate-700 leading-tight font-sans font-bold">
+                                Ride alongside Rafi on his custom high-chassis bike! Swap levels, dodge obstacles, and harvest fresh Golden Acacia leaves.
+                              </p>
 
-                          {/* Level buttons embedded */}
-                          <div className="grid grid-cols-2 gap-2 w-full pt-1">
-                            {LEVELS.map((lvl, index) => (
+                              {/* Large play button */}
                               <button
-                                key={lvl.id}
-                                onClick={() => handleReset(index)}
-                                className="p-2 border-2 border-black bg-[#EDC9AF] hover:bg-amber-100 transition-all text-left text-[10px] font-black text-black cursor-pointer font-display"
+                                onClick={() => handleReset(0)}
+                                className="w-full bg-black text-white py-2 md:py-3 font-black text-sm md:text-base border-b-4 border-gray-700 active:border-b-0 hover:bg-gray-800 active:translate-y-1 transition-all cursor-pointer font-display"
+                                id="play-button"
                               >
-                                <div className="flex justify-between items-center font-black">
-                                  <span>{lvl.name.split(':')[0]}</span>
-                                  <span className="text-[9px] text-[#FF6B35]">🌿 {lvl.targetLeaves}</span>
-                                </div>
-                                <p className="text-[9px] text-gray-700 truncate font-sans font-semibold">{lvl.name.split(':')[1]}</p>
+                                PLAY ADVENTURE NOW
                               </button>
-                            ))}
-                          </div>
 
-                          <div className="flex flex-col gap-1 w-full text-left font-mono border-t border-slate-200 pt-2 text-[9px] md:text-xs text-slate-500">
-                            <div className="flex justify-between font-bold">
-                              <p>HIGH SCORE: {highScores.score.toLocaleString()} PTS</p>
-                              <p>V 1.2.6</p>
+                              {/* Level buttons embedded */}
+                              <div className="grid grid-cols-3 gap-1.5 w-full pt-0.5">
+                                {LEVELS.map((lvl, index) => (
+                                  <button
+                                    key={lvl.id}
+                                    onClick={() => handleReset(index)}
+                                    className="p-1.5 border-2 border-black bg-[#EDC9AF] hover:bg-amber-100 transition-all text-left text-[9px] font-black text-black cursor-pointer font-display"
+                                  >
+                                    <div className="flex justify-between items-center font-black">
+                                      <span>{lvl.name.split(':')[0]}</span>
+                                      <span className="text-[8px] text-[#FF6B35]">🌿{lvl.targetLeaves}</span>
+                                    </div>
+                                    <p className="text-[8px] text-gray-700 truncate font-sans font-semibold leading-none mt-0.5">{lvl.name.split(':')[1]}</p>
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="flex flex-col gap-1 w-full text-left font-mono border-t border-slate-200 pt-2 text-[9px] md:text-xs text-slate-500">
+                                <div className="flex justify-between font-bold">
+                                  <p>HIGH SCORE: {highScores.score.toLocaleString()} PTS</p>
+                                  <p>V 1.2.6</p>
+                                </div>
+                                <div className="flex justify-between text-[8px] md:text-[10px] font-semibold text-slate-400">
+                                  <p>MOST LEAVES: 🌿 {highScores.leaves}</p>
+                                  <p>RECORD DISTANCE: 🏁 {Math.round(highScores.distance)}M</p>
+                                </div>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="w-full flex flex-col space-y-2 py-1 text-left">
+                              <div className="flex items-center justify-center space-x-2 pb-1 border-b-2 border-dashed border-black">
+                                <span className="text-xl">🏆</span>
+                                <h3 className="text-base md:text-lg font-black italic tracking-tight font-display text-black">SERENGETI CHAMPIONS</h3>
+                              </div>
+                              
+                              <div className="space-y-1 font-mono text-[9px] md:text-[11px]">
+                                <div className="grid grid-cols-12 gap-1 font-black uppercase text-gray-500 border-b border-black pb-0.5 mb-1 text-[8px] md:text-[10px]">
+                                  <span className="col-span-2">RANK</span>
+                                  <span className="col-span-4">RIDER</span>
+                                  <span className="col-span-3 text-right">🌿 LEAVES</span>
+                                  <span className="col-span-3 text-right">SCORE</span>
+                                </div>
+                                
+                                <div className="max-h-[140px] md:max-h-[170px] overflow-y-auto space-y-0.5 pr-1" id="leaderboard-scroll-container">
+                                  {leaderboard.map((entry, idx) => (
+                                    <div 
+                                      key={entry.id} 
+                                      className={`grid grid-cols-12 gap-1 py-0.5 px-1 rounded border border-transparent ${idx === 0 ? 'bg-amber-100 border-amber-300 font-bold' : ''}`}
+                                    >
+                                      <span className="col-span-2 font-black">{idx + 1}.</span>
+                                      <span className="col-span-4 truncate font-black text-gray-800">{entry.playerName}</span>
+                                      <span className="col-span-3 text-right font-semibold text-emerald-600">🌿 {entry.leavesCollected}</span>
+                                      <span className="col-span-3 text-right font-black text-[#FF6B35]">{entry.score.toLocaleString()}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                              
+                              <div className="border-t border-slate-200 pt-2 text-[8px] md:text-[9px] text-slate-500 flex justify-between font-mono">
+                                <span>Saves automatically between sessions</span>
+                                <button 
+                                  onClick={() => {
+                                    if (confirm("Are you sure you want to reset the local leaderboard to default champions?")) {
+                                      setLeaderboard(DEFAULT_LEADERBOARD);
+                                      setSafeItem('rafi_leaderboard', JSON.stringify(DEFAULT_LEADERBOARD));
+                                    }
+                                  }}
+                                  className="text-[#FF6B35] underline font-bold hover:text-red-500 cursor-pointer"
+                                >
+                                  RESET BOARD
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex justify-between text-[8px] md:text-[10px] font-semibold text-slate-400">
-                              <p>MOST LEAVES: 🌿 {highScores.leaves}</p>
-                              <p>RECORD DISTANCE: 🏁 {Math.round(highScores.distance)}M</p>
-                            </div>
-                          </div>
+                          )}
 
                         </div>
                       </div>
@@ -2046,24 +2271,58 @@ export default function SafariGame() {
                           </div>
 
                           {/* Stats summary list */}
-                          <div className="bg-[#EDC9AF] border-2 border-black p-3.5 grid grid-cols-2 gap-3 text-left w-full text-xs font-display font-black text-black shadow-[2px_2px_0_0_#000]">
+                          <div className="bg-[#EDC9AF] border-2 border-black p-3 grid grid-cols-2 gap-2 text-left w-full text-[11px] font-display font-black text-black shadow-[2px_2px_0_0_#000]">
                             <div>
-                              <p className="text-gray-800 text-[10px]">LEAVES Collected:</p>
-                              <p className="text-[#2D5A27] text-sm">🌿 {stats.leavesCollected}</p>
+                              <p className="text-gray-800 text-[9px]">LEAVES Collected:</p>
+                              <p className="text-[#2D5A27] text-xs">🌿 {stats.leavesCollected}</p>
                             </div>
                             <div>
-                              <p className="text-gray-800 text-[10px]">ACCUMULATED SCORE:</p>
-                              <p className="text-black text-sm">✨ {stats.score}</p>
+                              <p className="text-gray-800 text-[9px]">MAX COMBO STRING:</p>
+                              <p className="text-[#FF6B35] text-xs">🔥 {stats.maxCombo}X</p>
                             </div>
                             <div>
-                              <p className="text-gray-800 text-[10px]">MAX COMBO STRING:</p>
-                              <p className="text-[#FF6B35] text-sm">🔥 {stats.maxCombo}X</p>
+                              <p className="text-gray-800 text-[9px]">TIME / TARGET TIME:</p>
+                              <p className="text-blue-800 text-xs">⏱️ {stats.timeElapsed}s / {currentLevel.id === 1 ? 45 : currentLevel.id === 2 ? 60 : 75}s</p>
                             </div>
                             <div>
-                              <p className="text-gray-800 text-[10px]">DISTANCE RIDDEN:</p>
-                              <p className="text-slate-800 text-sm">🏁 {Math.round(stats.distanceTraveled)}M</p>
+                              <p className="text-gray-800 text-[9px]">SPEED TIME BONUS:</p>
+                              <p className="text-yellow-600 text-xs">⏱️ +{Math.max(0, ((currentLevel.id === 1 ? 45 : currentLevel.id === 2 ? 60 : 75) - stats.timeElapsed) * 150)} PTS</p>
+                            </div>
+                            <div className="col-span-2 border-t border-black/25 pt-1 mt-1 flex justify-between items-center">
+                              <span className="text-gray-800 text-[9px]">ACCUMULATED SCORE:</span>
+                              <span className="text-base text-black font-black">✨ {stats.score}</span>
                             </div>
                           </div>
+
+                          {/* Leaderboard Submission Box */}
+                          {qualifiesForLeaderboard(stats.score) && (
+                            <div className="w-full bg-[#EDC9AF] border-2 border-black p-3 flex flex-col space-y-1.5 shadow-[2px_2px_0_0_#000] text-left">
+                              <p className="text-[9px] font-black uppercase text-gray-800 tracking-wider">🏆 SERENGETI CHAMPIONS LEADERBOARD!</p>
+                              <p className="text-[9px] text-gray-700 leading-tight">You qualified for the top 10! Enter your name to immortalize your ride:</p>
+                              {!isScoreSubmitted ? (
+                                <div className="flex gap-2">
+                                  <input
+                                    type="text"
+                                    maxLength={12}
+                                    value={playerNameInput}
+                                    onChange={(e) => setPlayerNameInput(e.target.value)}
+                                    placeholder="RIDER_NAME"
+                                    className="flex-1 px-2 py-1 border-2 border-black font-mono text-[11px] text-black uppercase"
+                                  />
+                                  <button
+                                    onClick={() => handleAddLeaderboardEntry(playerNameInput, stats)}
+                                    className="px-3 py-1 bg-black text-white text-[10px] font-black hover:bg-gray-800 cursor-pointer"
+                                  >
+                                    SUBMIT
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="bg-emerald-100 border border-emerald-500 text-emerald-800 p-1.5 text-[9px] font-black rounded text-center">
+                                  ✓ Score submitted! Visit the main menu tab to see your rank.
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                           <div className="w-full pt-1">
                             {currentLevelIdx < LEVELS.length - 1 ? (
@@ -2112,24 +2371,58 @@ export default function SafariGame() {
                       </div>
 
                       {/* Stats summary list */}
-                      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 grid grid-cols-2 gap-4 text-left max-w-xs w-full text-xs font-mono">
+                      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 grid grid-cols-2 gap-3 text-left max-w-xs w-full text-xs font-mono">
                         <div>
                           <p className="text-slate-400">Leaves Harvested:</p>
-                          <p className="font-bold text-lg text-emerald-400">🌿 {stats.leavesCollected}</p>
-                        </div>
-                        <div>
-                          <p className="text-slate-400">Accumulated Score:</p>
-                          <p className="font-bold text-lg text-yellow-400">✨ {stats.score}</p>
+                          <p className="font-bold text-base text-emerald-400">🌿 {stats.leavesCollected}</p>
                         </div>
                         <div>
                           <p className="text-slate-400">Max String Combo:</p>
-                          <p className="font-bold text-lg text-amber-500">🔥 {stats.maxCombo}x</p>
+                          <p className="font-bold text-base text-amber-500">🔥 {stats.maxCombo}x</p>
                         </div>
                         <div>
-                          <p className="text-slate-400">Distance Ridden:</p>
-                          <p className="font-bold text-lg text-slate-200">🏁 {Math.round(stats.distanceTraveled)}m</p>
+                          <p className="text-slate-400">Time / Target Time:</p>
+                          <p className="font-bold text-slate-300">⏱️ {stats.timeElapsed}s / {currentLevel.id === 1 ? 45 : currentLevel.id === 2 ? 60 : 75}s</p>
+                        </div>
+                        <div>
+                          <p className="text-slate-400">Speed Time Bonus:</p>
+                          <p className="font-bold text-[#FF6B35]">⏱️ +{Math.max(0, ((currentLevel.id === 1 ? 45 : currentLevel.id === 2 ? 60 : 75) - stats.timeElapsed) * 150)} pts</p>
+                        </div>
+                        <div className="col-span-2 border-t border-slate-800 pt-2 flex justify-between items-center mt-1">
+                          <p className="text-slate-400">Accumulated Score:</p>
+                          <p className="font-black text-lg text-yellow-400">✨ {stats.score}</p>
                         </div>
                       </div>
+
+                      {/* Leaderboard Submission Box */}
+                      {qualifiesForLeaderboard(stats.score) && (
+                        <div className="w-full bg-slate-900 border border-slate-800 p-4 flex flex-col space-y-2 max-w-xs rounded-xl text-left font-mono">
+                          <p className="text-xs font-black text-amber-400 tracking-wider flex items-center gap-1.5">🏆 NEW HIGH RECORD RUN!</p>
+                          <p className="text-[10px] text-slate-400 leading-tight">Your score qualified for the Top 10! Enter your ride name:</p>
+                          {!isScoreSubmitted ? (
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                maxLength={12}
+                                value={playerNameInput}
+                                onChange={(e) => setPlayerNameInput(e.target.value)}
+                                placeholder="RIDER_NAME"
+                                className="flex-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-white uppercase focus:outline-none focus:ring-1 focus:ring-amber-400"
+                              />
+                              <button
+                                onClick={() => handleAddLeaderboardEntry(playerNameInput, stats)}
+                                className="px-3 py-1.5 bg-amber-500 text-slate-950 text-xs font-black rounded-lg hover:bg-amber-400 cursor-pointer transition"
+                              >
+                                SUBMIT
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="bg-emerald-950/40 border border-emerald-800 text-emerald-400 p-2 text-[10px] font-bold rounded-lg text-center">
+                              ✓ Score logged in the archives!
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       <div className="flex space-x-3 w-full max-w-xs">
                         {currentLevelIdx < LEVELS.length - 1 ? (
@@ -2177,6 +2470,36 @@ export default function SafariGame() {
                             <p className="text-xs text-slate-800 uppercase tracking-widest mt-2">★ CONGRATULATIONS ★</p>
                           </div>
 
+                          {/* Leaderboard Submission Box */}
+                          {qualifiesForLeaderboard(stats.score) && (
+                            <div className="w-full bg-[#EDC9AF] border-2 border-black p-3 flex flex-col space-y-1.5 shadow-[2px_2px_0_0_#000] text-left">
+                              <p className="text-[9px] font-black uppercase text-gray-800 tracking-wider">🏆 SERENGETI CHAMPIONS LEADERBOARD!</p>
+                              <p className="text-[9px] text-gray-700 leading-tight">You qualified for the top 10! Enter your name to immortalize your ride:</p>
+                              {!isScoreSubmitted ? (
+                                <div className="flex gap-2">
+                                  <input
+                                    type="text"
+                                    maxLength={12}
+                                    value={playerNameInput}
+                                    onChange={(e) => setPlayerNameInput(e.target.value)}
+                                    placeholder="RIDER_NAME"
+                                    className="flex-1 px-2 py-1 border-2 border-black font-mono text-[11px] text-black uppercase"
+                                  />
+                                  <button
+                                    onClick={() => handleAddLeaderboardEntry(playerNameInput, stats)}
+                                    className="px-3 py-1 bg-black text-white text-[10px] font-black hover:bg-gray-800 cursor-pointer"
+                                  >
+                                    SUBMIT
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="bg-emerald-100 border border-emerald-500 text-emerald-800 p-1.5 text-[9px] font-black rounded text-center">
+                                  ✓ Score submitted! Visit the main menu tab to see your rank.
+                                </div>
+                              )}
+                            </div>
+                          )}
+
                           <button
                             onClick={() => handleReset(0)}
                             className="w-full bg-black text-white py-3.5 font-black text-base border-2 border-black shadow-[3px_3px_0_0_#000] hover:bg-gray-800 cursor-pointer font-display"
@@ -2213,6 +2536,36 @@ export default function SafariGame() {
                         <p className="text-slate-400">Final Record Score: <b>{stats.score} Pts</b></p>
                         <p className="font-bold mt-2">✨ CONGRATULATIONS! ✨</p>
                       </div>
+
+                      {/* Leaderboard Submission Box */}
+                      {qualifiesForLeaderboard(stats.score) && (
+                        <div className="w-full bg-slate-900 border border-slate-800 p-4 flex flex-col space-y-2 max-w-xs rounded-xl text-left font-mono relative z-10">
+                          <p className="text-xs font-black text-amber-400 tracking-wider flex items-center gap-1.5">🏆 NEW HIGH RECORD RUN!</p>
+                          <p className="text-[10px] text-slate-400 leading-tight">Your grand adventure qualified for the Top 10! Enter your name:</p>
+                          {!isScoreSubmitted ? (
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                maxLength={12}
+                                value={playerNameInput}
+                                onChange={(e) => setPlayerNameInput(e.target.value)}
+                                placeholder="RIDER_NAME"
+                                className="flex-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-white uppercase focus:outline-none focus:ring-1 focus:ring-amber-400"
+                              />
+                              <button
+                                onClick={() => handleAddLeaderboardEntry(playerNameInput, stats)}
+                                className="px-3 py-1.5 bg-amber-500 text-slate-950 text-xs font-black rounded-lg hover:bg-amber-400 cursor-pointer transition"
+                              >
+                                SUBMIT
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="bg-emerald-950/40 border border-emerald-800 text-emerald-400 p-2 text-[10px] font-bold rounded-lg text-center">
+                              ✓ Score logged in the archives!
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       <div className="flex space-x-3 relative z-10 w-full max-w-xs">
                         <button
@@ -2255,6 +2608,36 @@ export default function SafariGame() {
                             </div>
                           </div>
 
+                          {/* Leaderboard Submission Box */}
+                          {qualifiesForLeaderboard(stats.score) && (
+                            <div className="w-full bg-[#EDC9AF] border-2 border-black p-2.5 flex flex-col space-y-1.5 shadow-[2px_2px_0_0_#000] text-left">
+                              <p className="text-[9px] font-black uppercase text-gray-800 tracking-wider">🏆 SERENGETI CHAMPIONS LEADERBOARD!</p>
+                              <p className="text-[9px] text-gray-700 leading-tight">Crash qualifier! Enter your name to record your score:</p>
+                              {!isScoreSubmitted ? (
+                                <div className="flex gap-2">
+                                  <input
+                                    type="text"
+                                    maxLength={12}
+                                    value={playerNameInput}
+                                    onChange={(e) => setPlayerNameInput(e.target.value)}
+                                    placeholder="RIDER_NAME"
+                                    className="flex-1 px-2 py-1 border-2 border-black font-mono text-[11px] text-black uppercase"
+                                  />
+                                  <button
+                                    onClick={() => handleAddLeaderboardEntry(playerNameInput, stats)}
+                                    className="px-3 py-1 bg-black text-white text-[10px] font-black hover:bg-gray-800 cursor-pointer"
+                                  >
+                                    SUBMIT
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="bg-emerald-100 border border-emerald-500 text-emerald-800 p-1.5 text-[9px] font-black rounded text-center">
+                                  ✓ Score submitted! Visit the main menu tab to see your rank.
+                                </div>
+                              )}
+                            </div>
+                          )}
+
                           <button
                             onClick={() => handleReset(currentLevelIdx)}
                             className="w-full bg-[#EF4444] text-white py-3 font-black text-sm border-2 border-black shadow-[3px_3px_0_0_#000] hover:bg-red-500 cursor-pointer font-display"
@@ -2290,6 +2673,36 @@ export default function SafariGame() {
                         </div>
                       </div>
 
+                      {/* Leaderboard Submission Box */}
+                      {qualifiesForLeaderboard(stats.score) && (
+                        <div className="w-full bg-slate-900 border border-slate-800 p-4 flex flex-col space-y-2 max-w-xs rounded-xl text-left font-mono">
+                          <p className="text-xs font-black text-amber-400 tracking-wider flex items-center gap-1.5">🏆 NEW HIGH RECORD RUN!</p>
+                          <p className="text-[10px] text-slate-400 leading-tight">Crash qualifier! Enter your name to register your score:</p>
+                          {!isScoreSubmitted ? (
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                maxLength={12}
+                                value={playerNameInput}
+                                onChange={(e) => setPlayerNameInput(e.target.value)}
+                                placeholder="RIDER_NAME"
+                                className="flex-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-white uppercase focus:outline-none focus:ring-1 focus:ring-amber-400"
+                              />
+                              <button
+                                onClick={() => handleAddLeaderboardEntry(playerNameInput, stats)}
+                                className="px-3 py-1.5 bg-amber-500 text-slate-950 text-xs font-black rounded-lg hover:bg-amber-400 cursor-pointer transition"
+                              >
+                                SUBMIT
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="bg-emerald-950/40 border border-emerald-800 text-emerald-400 p-2 text-[10px] font-bold rounded-lg text-center">
+                              ✓ Score logged in the archives!
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       <div className="flex space-x-3 w-full max-w-xs">
                         <button
                           onClick={() => handleReset(currentLevelIdx)}
@@ -2302,6 +2715,31 @@ export default function SafariGame() {
                     </div>
                   )
                 )}
+
+                {/* CSS IMPACT FLASH OVERLAY */}
+                {showFlash && (
+                  <div className="absolute inset-0 bg-red-600/35 pointer-events-none animate-impact-flash z-20" />
+                )}
+
+                {/* CSS COLLISION PARTICLES EXPLOSION */}
+                {cssParticles.map((p) => (
+                  <div
+                    key={p.id}
+                    className="absolute css-particle-burst pointer-events-none rounded"
+                    style={{
+                      left: `${p.pctX}%`,
+                      top: `${p.pctY}%`,
+                      width: `${p.size}px`,
+                      height: `${p.size}px`,
+                      backgroundColor: p.color,
+                      transform: 'translate(-50%, -50%)',
+                      '--tx': `${p.vx}px`,
+                      '--ty': `${p.vy}px`,
+                      '--rot': `${p.rotation}deg`,
+                      zIndex: 25,
+                    } as React.CSSProperties}
+                  />
+                ))}
 
                 {/* REAL GAME WORK CANVAS */}
                 <canvas
